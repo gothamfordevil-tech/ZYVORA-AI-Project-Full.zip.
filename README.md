@@ -84,6 +84,8 @@ npm run android:build
 The debug APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`.
 The Gradle wrapper is 8.11.1; Android builds must use JDK 17. The release build command is `npm run android:build:release` and creates an unsigned APK unless release signing environment variables are supplied.
 
+GitHub Actions Release signing reads secrets named `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Store the Base64-encoded keystore and credentials in repository Actions Secrets only; never commit them or paste them into issues or chat. The runner decodes the keystore to its temporary directory, validates the alias, signs the Release APK, verifies it with `apksigner`, and uploads `zyvora-ai-release-signed`. A repository maintainer may need to approve the workflow run.
+
 ### GitHub Actions APK
 
 The **Android APK** workflow runs for pushes and pull requests targeting `main`, and can also be started manually from the repository's **Actions** tab. It verifies JDK 17, tests TLS access to Google Maven and Maven Central without disabling certificate validation, refreshes Gradle dependencies, and builds debug and unsigned release APKs. After a successful run, download `zyvora-ai-android-apks` from the run's **Artifacts** section.

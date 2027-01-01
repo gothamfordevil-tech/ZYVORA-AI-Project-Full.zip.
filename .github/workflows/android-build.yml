@@ -72,22 +72,67 @@ jobs:
             https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.pom \
             --output /dev/null
 
-      - name: Build debug and release APKs
+      - name: Prepare release signing
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Required Android release signing secrets are not configured."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/zyvora-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          keytool -list -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          {
+            printf 'ANDROID_KEYSTORE_FILE=%s\n' "$keystore"
+            printf 'ANDROID_KEYSTORE_PASSWORD=%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            printf 'ANDROID_KEY_ALIAS=%s\n' "$ANDROID_KEY_ALIAS"
+            printf 'ANDROID_KEY_PASSWORD=%s\n' "$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build debug and signed release APKs
+        if: github.event_name != 'pull_request'
         working-directory: android
         run: ./gradlew --no-daemon --refresh-dependencies -Dorg.gradle.java.home="$JAVA_HOME" assembleDebug assembleRelease
 
-      - name: Verify APK outputs
+      - name: Build debug APK for pull requests
+        if: github.event_name == 'pull_request'
+        working-directory: android
+        run: ./gradlew --no-daemon --refresh-dependencies -Dorg.gradle.java.home="$JAVA_HOME" assembleDebug
+
+      - name: Verify debug APK
         run: |
           test -s android/app/build/outputs/apk/debug/app-debug.apk
-          test -s android/app/build/outputs/apk/release/app-release-unsigned.apk
-          ls -lh android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.zyvora.ai'"
 
-      - name: Upload APK artifacts
+      - name: Verify signed release APK
+        if: github.event_name != 'pull_request'
+        run: |
+          release_apk=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$release_apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$release_apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$release_apk" | grep -F "package: name='com.zyvora.ai'"
+          sha256sum "$release_apk"
+          ls -lh "$release_apk"
+
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zyvora-ai-android-apks
-          path: |
-            android/app/build/outputs/apk/debug/app-debug.apk
-            android/app/build/outputs/apk/release/app-release-unsigned.apk
+          name: zyvora-ai-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed Release APK artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zyvora-ai-release-signed
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
